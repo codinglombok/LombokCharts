@@ -4,35 +4,66 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.10](https://github.com/LombokEcosystem/LombokCharts/compare/lombok-charts-v0.1.9...lombok-charts-v0.1.10) (2026-09-30)
+## [Unreleased]
+
+### Added
+
+* Per-mark data validation (LC-D02): `validate(data, mark, opts?)` exported for pre-embed
+  checks; the chart reports the first bad rows/fields via `console.error`/`warn` instead of
+  rendering a blank container (`config.quiet` opts out). Schema per mark: `docs/data.md`.
+* Formatter hooks (LC-D01): `config.format = { axisX, axisY, tooltip }` plus `Intl`-based
+  helpers `intlNumber`, `intlCurrency`, `intlDate` (e.g. `Rp1.234.567`, `4 Des 2026`).
+  Defaults are unchanged when neither `locale` nor `format` is set.
+* `toPNG(scale)` — print-crisp scaled PNG export (integer scale 1–8).
+* `prefers-reduced-motion` support: entry animation is skipped when the OS asks for reduced
+  motion (in addition to the existing >50k-point auto-disable).
+* Documentation set (honest-ledger style): `docs/masterplan.md`, `docs/design.md`,
+  `docs/decision.md` + `docs/adr/ADR-0001…0004`, `docs/tech_debt.md`, `docs/i18n.md`,
+  `docs/data.md`, `docs/changelog.md`; `docs/roadmap.md`, `docs/testing.md`,
+  `docs/build-and-distribution.md` migrated from the root; `docs/feedback/` holds integrator
+  feedback and the maintainer reply.
+
+### Changed
+
+* Canonical repository is `codinglombok/LombokCharts`: `package.json` repository/homepage (+
+  new `bugs` field), changelog links, and GitHub Packages/ghcr namespaces now follow the
+  `codinglombok` owner; root `ROADMAP.md`/`TESTING.md`/`DISTRIBUTION.md` moved into `docs/`.
+* Tooltip anti-overflow: clamped inside the plot on both axes, flips below the pointer at the
+  top edge, width adapts to narrow containers.
+* Y-axis labels never clip: the left margin auto-fits the widest tick label (explicit
+  `margins` still win).
+* Full-bundle size ~22 KB gzipped (was ~19 KB) — the cost of in-core validation + Intl helpers,
+  documented in the README table and `docs/tech_debt.md` #10.
+
+## [0.1.10](https://github.com/codinglombok/LombokCharts/compare/lombok-charts-v0.1.9...lombok-charts-v0.1.10) (2026-09-30)
 
 
 ### Bug Fixes
 
-* **composer:** restore Packagist name and publish vX.Y.Z tags ([#63](https://github.com/LombokEcosystem/LombokCharts/issues/63)) ([4183864](https://github.com/LombokEcosystem/LombokCharts/commit/418386457239f41fa878eed218b879a6011ecdcc))
+* **composer:** restore Packagist name and publish vX.Y.Z tags ([#63](https://github.com/codinglombok/LombokCharts/issues/63)) ([4183864](https://github.com/codinglombok/LombokCharts/commit/418386457239f41fa878eed218b879a6011ecdcc))
 
-## [0.1.9](https://github.com/LombokEcosystem/LombokCharts/compare/lombok-charts-v0.1.8...lombok-charts-v0.1.9) (2026-09-30)
-
-
-### Bug Fixes
-
-* point package repository to LombokEcosystem/LombokCharts ([#59](https://github.com/LombokEcosystem/LombokCharts/issues/59)) ([bf4dfac](https://github.com/LombokEcosystem/LombokCharts/commit/bf4dfac3c222d9f672dab6aab13bf2ec21fcca78))
-
-## [0.1.8](https://github.com/LombokEcosystem/LombokCharts/compare/lombok-charts-v0.1.7...lombok-charts-v0.1.8) (2026-09-30)
+## [0.1.9](https://github.com/codinglombok/LombokCharts/compare/lombok-charts-v0.1.8...lombok-charts-v0.1.9) (2026-09-30)
 
 
 ### Bug Fixes
 
-* keep npm package name lombok-charts (npm rejects lombokcharts) ([#57](https://github.com/LombokEcosystem/LombokCharts/issues/57)) ([273c477](https://github.com/LombokEcosystem/LombokCharts/commit/273c4776c65db4c1095c9f5fb6e8fef27f6a885f))
+* point package repository to codinglombok/LombokCharts ([#59](https://github.com/codinglombok/LombokCharts/issues/59)) ([bf4dfac](https://github.com/codinglombok/LombokCharts/commit/bf4dfac3c222d9f672dab6aab13bf2ec21fcca78))
 
-## [0.1.7](https://github.com/LombokEcosystem/LombokCharts/compare/lombok-charts-v0.1.6...lombok-charts-v0.1.7) (2026-09-30)
+## [0.1.8](https://github.com/codinglombok/LombokCharts/compare/lombok-charts-v0.1.7...lombok-charts-v0.1.8) (2026-09-30)
+
+
+### Bug Fixes
+
+* keep npm package name lombok-charts (npm rejects lombokcharts) ([#57](https://github.com/codinglombok/LombokCharts/issues/57)) ([273c477](https://github.com/codinglombok/LombokCharts/commit/273c4776c65db4c1095c9f5fb6e8fef27f6a885f))
+
+## [0.1.7](https://github.com/codinglombok/LombokCharts/compare/lombok-charts-v0.1.6...lombok-charts-v0.1.7) (2026-09-30)
 
 
 ### Features
 
-* align LombokCharts with Lombok Ecosystem masterplan v3.4 ([8009777](https://github.com/LombokEcosystem/LombokCharts/commit/80097775acfaafa889db5cdeb8582b9c1d74c127))
-* align with masterplan v3.4 — i18n (Core-20 + Nusantara), core test vectors, lombokcharts rename ([01d804c](https://github.com/LombokEcosystem/LombokCharts/commit/01d804c472ac4a6ed0900abb807a24ea195d3573))
-* **i18n:** make non-English locale catalogs opt-in ([ff3afbd](https://github.com/LombokEcosystem/LombokCharts/commit/ff3afbdc6eb14addbcae867bb0dbc05e82b51163))
+* align LombokCharts with Lombok Ecosystem masterplan v3.4 ([8009777](https://github.com/codinglombok/LombokCharts/commit/80097775acfaafa889db5cdeb8582b9c1d74c127))
+* align with masterplan v3.4 — i18n (Core-20 + Nusantara), core test vectors, lombokcharts rename ([01d804c](https://github.com/codinglombok/LombokCharts/commit/01d804c472ac4a6ed0900abb807a24ea195d3573))
+* **i18n:** make non-English locale catalogs opt-in ([ff3afbd](https://github.com/codinglombok/LombokCharts/commit/ff3afbdc6eb14addbcae867bb0dbc05e82b51163))
 
 ## [0.1.6](https://github.com/codinglombok/LombokCharts/compare/lombok-charts-v0.1.5...lombok-charts-v0.1.6) (2026-08-30)
 

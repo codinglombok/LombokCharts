@@ -21,9 +21,19 @@ OUT = os.path.join(ROOT, "_site")
 
 DOCS = [
     ("index", "Overview", None),
-    ("api", "API Reference", "api.md"),
-    ("theming", "Theming", "theming.md"),
+    ("masterplan", "Masterplan", "masterplan.md"),
     ("architecture", "Architecture", "architecture.md"),
+    ("design", "UI/UX Design", "design.md"),
+    ("api", "API Reference", "api.md"),
+    ("data", "Data Schema", "data.md"),
+    ("theming", "Theming", "theming.md"),
+    ("i18n", "i18n", "i18n.md"),
+    ("decision", "Decision Log", "decision.md"),
+    ("roadmap", "Roadmap", "roadmap.md"),
+    ("testing", "Testing", "testing.md"),
+    ("build-and-distribution", "Build & Distribution", "build-and-distribution.md"),
+    ("tech_debt", "Tech Debt", "tech_debt.md"),
+    ("changelog", "Changelog", "changelog.md"),
     ("porting", "Porting", "porting.md"),
 ]
 
@@ -194,6 +204,9 @@ def main():
     for slug, title, fname in DOCS:
         md = OVERVIEW if fname is None else open(os.path.join(ROOT, "docs", fname), encoding="utf-8").read()
         body = render_markdown(md)
+        # adr/ + feedback/ markdown files are not rendered as site pages; point at the repo.
+        body = re.sub(r'href="(adr/[^"]+|feedback/[^"]+)\.md"',
+                      r'href="https://github.com/codinglombok/LombokCharts/blob/main/docs/\1.md"', body)
         body = re.sub(r'href="([^"]+)\.md"', r'href="\1.html"', body)  # cross-doc links
         with open(os.path.join(OUT, "docs", slug + ".html"), "w", encoding="utf-8") as f:
             f.write(shell(title, body, slug, nav))

@@ -55,9 +55,10 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/LombokEcosystem/LombokCharts.git"
+    "url": "git+https://github.com/codinglombok/LombokCharts.git"
   },
-  "homepage": "https://github.com/LombokEcosystem/LombokCharts#readme",
+  "homepage": "https://github.com/codinglombok/LombokCharts#readme",
+  "bugs": "https://github.com/codinglombok/LombokCharts/issues",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.56.0",

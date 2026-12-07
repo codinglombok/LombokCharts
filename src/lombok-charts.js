@@ -7,6 +7,8 @@
 import { Chart } from './core/Chart.js';
 import { registerMark, getMark, hasMark, listMarks } from './registry.js';
 import { registerLocales } from './i18n/messages.js';
+import { validateData } from './data/validate.js';
+import { intlNumber, intlCurrency, intlDate } from './i18n/format.js';
 
 // Core marks
 import { BarMark } from './marks/core/BarMark.js';
@@ -55,6 +57,8 @@ export { lttb, minMaxDecimate } from './data/decimate.js';
 export { RingBuffer } from './data/ringbuffer.js';
 export * from './scales/index.js';
 export { MESSAGES, messages, summarize, resolveLocale, isRTL, numberFormatter, registerLocale, registerLocales } from './i18n/messages.js';
+export { intlNumber, intlCurrency, intlDate } from './i18n/format.js';
+export { validateData as validate } from './data/validate.js';
 
 export const version = '0.1.10'; // x-release-please-version
-export default { Chart, chart, registerMark, registerLocales, version };
+export default { Chart, chart, registerMark, registerLocales, validate: (d, m, o) => validateData(d, m, o), intlNumber, intlCurrency, intlDate, version };

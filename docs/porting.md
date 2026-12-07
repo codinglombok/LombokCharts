@@ -13,7 +13,7 @@ pure layer and wire it to a native drawing surface.
 | `scales/log`      | log-domain mapping               | base-10; domain must be > 0            |
 | `scales/time`     | timestamps→pixels                | linear over epoch ms; calendar ticks   |
 | `scales/band`     | categories→bands                 | `step`, `bandwidth`, `center(cat)`     |
-| `scales/sqrt`     | area-proportional radius         | `r = sqrt(v) `-normalized              |
+| `scales/sqrt`     | area-proportional radius         | `r = sqrt(v)`-normalized               |
 | `scales/radial`   | polar mapping                    | `polarToCartesian(cx,cy,r,θ)`          |
 | `scales/color`    | categorical + sequential         | stable index map; hex lerp             |
 | `data/decimate`   | LTTB + min/max                   | preserves first/last + bucket extremes |
@@ -34,7 +34,7 @@ in `src/data/decimate.js`; it operates on parallel typed arrays and returns `{xs
 
 ## Suggested target structure
 
-```
+```text
 core/        scales, decimate, ringbuffer, layout   (port first — pure)
 render/       native surface adapter (the equivalent of Renderer)
 marks/        port mark-by-mark, drawing through your render adapter

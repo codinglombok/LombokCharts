@@ -84,7 +84,7 @@ line without changing shape.
 - **Scales from tiny to massive.** Typed-array pipeline plus Largest-Triangle-Three-Buckets (LTTB) decimation keeps million-point series interactive.
 - **Real-time built in.** `appendData`, async iterators, `EventSource`, or `WebSocket`, with a ring buffer for constant-memory sliding windows.
 - **Tree-shakeable.** Register only the marks you use and the rest is dropped by your bundler.
-- **~19 KB gzipped** for the full build with every mark registered; far less for a custom subset.
+- **~22 KB gzipped** for the full build with every mark registered; far less for a custom subset.
 
 |                                                                                                                                                  |                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -101,7 +101,7 @@ and government or NGO open-data portals. It is not tied to any single applicatio
 
 | Problem | How LombokCharts solves it |
 |---|---|
-| Chart libraries pull in large dependency trees | **Zero runtime dependencies**, ~19 KB gzip full build, tree-shakeable marks |
+| Chart libraries pull in large dependency trees | **Zero runtime dependencies**, ~22 KB gzip full build, tree-shakeable marks |
 | Libraries are fast *or* crisp, not both | One API over **Canvas** (millions of points) and **SVG** (vector, inspectable) |
 | Millions of points freeze the browser | Typed-array pipeline + **LTTB / min-max decimation** |
 | Live data needs custom plumbing | Built-in **ring buffer**, rAF-coalesced `appendData`, WebSocket / SSE / async iterator |
@@ -153,7 +153,7 @@ chart("#app", {
 </script>
 ```
 
-Other CDN options (pinned version, ESM, unpkg) are listed in [`DISTRIBUTION.md`](DISTRIBUTION.md).
+Other CDN options (pinned version, ESM, unpkg) are listed in [`docs/build-and-distribution.md`](docs/build-and-distribution.md).
 
 ### Composer (PHP projects)
 
@@ -229,8 +229,23 @@ setInterval(() => c.appendData({ x: Date.now(), y: read() }), 16);
 
 ```js
 c.setTheme("dark");
-const png = c.toPNG(); // data URL
-const svg = c.toSVG(); // serialized <svg> markup
+const png = c.toPNG(3); // crisp 3× PNG data URL (print-ready)
+const svg = c.toSVG();  // serialized <svg> markup — no ids/clip-paths, safe to embed repeatedly
+```
+
+### Data validation and formatters
+
+Wrong-shaped data never renders silently: `validate(data, mark)` returns the issues before you
+embed, and the chart reports the first bad row/field via `console` (`config.quiet` opts out).
+Number/currency/date axes go through `Intl` helpers or per-chart hooks:
+
+```js
+import { validate, intlCurrency, intlDate } from "lombok-charts";
+validate(rows, "bar"); // [] when the shape is usable — see docs/data.md for every mark
+chart("#app", {
+  mark: "line", data, locale: "id-ID",
+  format: { axisY: intlCurrency("id-ID", "IDR"), axisX: intlDate("id-ID") }, // Rp1.234.567 / 4 Des 2026
+});
 ```
 
 ### Internationalization
@@ -257,7 +272,7 @@ With script tags, load the add-on after the main bundle; it registers every cata
 
 Opt-in catalogs: zh, hi, es, fr, ar, bn, pt, ru, ur, id, de, ja, sw, mr, te, tr, ta, vi, ko
 (Core-20 with en) plus jv, su, ms (`src/i18n/locales.js`). Add your own with
-`registerLocale("nl", { noData, chart, summary })`.
+`registerLocale("nl", { noData, chart, summary })`. Full guide: [`docs/i18n.md`](docs/i18n.md).
 
 ## API at a Glance
 
@@ -270,21 +285,44 @@ Chart#appendData(point | point[])        // live append (coalesced to one redraw
 Chart#stream(source, map?)               // async iterator | EventSource | WebSocket
 Chart#setTheme('light' | 'dark' | {...}) // swap theme tokens (deep-merged)
 Chart#resize()                           // re-measure container (also automatic via ResizeObserver)
-Chart#toPNG() / Chart#toSVG()            // export
+Chart#toPNG(scale?) / Chart#toSVG()       // export (scale for print-crisp PNG)
 Chart#on('hover' | 'select' | 'append', fn)
 Chart#destroy()                          // remove listeners, observers, DOM
+
+validate(data, mark) -> string[]         // pre-embed data check (pure)
+intlNumber / intlCurrency / intlDate     // Intl-based formatter factories
 ```
 
 Full reference: [`docs/api.md`](docs/api.md). Theming: [`docs/theming.md`](docs/theming.md).
 Internals and how to add a mark: [`docs/architecture.md`](docs/architecture.md). Porting the
 pure-logic core to other languages: [`docs/porting.md`](docs/porting.md).
 
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/masterplan.md`](docs/masterplan.md) | vision, target users, objective comparison, non-goals |
+| [`docs/architecture.md`](docs/architecture.md) | grammar-of-graphics layers, draw context, performance seams |
+| [`docs/design.md`](docs/design.md) | UI/UX spec: tokens, palette, tooltip/crosshair, a11y, RTL |
+| [`docs/api.md`](docs/api.md) | public reference (config, methods, events, custom marks) |
+| [`docs/data.md`](docs/data.md) | data schema per mark + `validate()` |
+| [`docs/theming.md`](docs/theming.md) | theme tokens, partial overrides, dark mode |
+| [`docs/i18n.md`](docs/i18n.md) | 23 locales, `Intl` formatting, RTL, translator guide |
+| [`docs/roadmap.md`](docs/roadmap.md) | milestones with acceptance criteria |
+| [`docs/decision.md`](docs/decision.md) + [`docs/adr/`](docs/adr/) | decision log and ADRs |
+| [`docs/tech_debt.md`](docs/tech_debt.md) | honest ledger of known gaps and payoffs |
+| [`docs/testing.md`](docs/testing.md) | test layers, visual regression, CI checkpoints |
+| [`docs/build-and-distribution.md`](docs/build-and-distribution.md) | build, npm/CDN/Composer/SourceForge, release automation |
+| [`docs/changelog.md`](docs/changelog.md) | changelog + versioning standards |
+| [`docs/porting.md`](docs/porting.md) | porting the pure core to other languages |
+| [`docs/feedback/`](docs/feedback/) | integrator feedback and replies |
+
 ## Performance
 
 The Canvas renderer has a typed-array fast path (`polylineTyped` / `pointsTyped`) that avoids
 per-point allocations, and line/area/scatter marks decimate with LTTB when the series has more
 points than the plot has horizontal pixels to show them. Animation is disabled automatically above
-50,000 points so the first paint stays responsive.
+50,000 points and whenever `prefers-reduced-motion` is set, so the first paint stays responsive.
 
 General guidance: **Canvas + LTTB** is the default for anything above a few thousand points;
 **SVG** is best below a few thousand or when you need vector output. The repo includes a live
@@ -295,11 +333,13 @@ toggle LTTB, and switch Canvas vs SVG.
 
 | Build     | File                            | Raw    | Gzipped |
 | --------- | ------------------------------- | ------ | ------- |
-| ESM (min) | `dist/lombok-charts.esm.min.js` | ~58 KB | ~19 KB  |
-| UMD (min) | `dist/lombok-charts.umd.min.js` | ~59 KB | ~20 KB  |
+| ESM (min) | `dist/lombok-charts.esm.min.js` | ~68 KB | ~22 KB  |
+| UMD (min) | `dist/lombok-charts.umd.min.js` | ~69 KB | ~22 KB  |
 | i18n add-on (optional) | `dist/lombok-charts-i18n.umd.min.js` | ~5 KB | ~2 KB |
 
-These cover the **full** library with all 13 marks registered. Importing `Chart` plus only the
+These cover the **full** library with all 13 marks registered (including the 0.2 additions:
+per-mark data validation and the `Intl` formatter helpers — see
+[`docs/tech_debt.md`](docs/tech_debt.md) #10 for the split plan). Importing `Chart` plus only the
 marks you need lets your bundler tree-shake the rest for a smaller footprint.
 
 ## Development
@@ -316,11 +356,12 @@ consume it without a build step; CI regenerates it on every push to keep it in s
 
 ## Roadmap
 
-See [`ROADMAP.md`](ROADMAP.md) for the full 0.1 → 1.0 plan. Next priorities:
+See [`docs/roadmap.md`](docs/roadmap.md) for the full 0.1 → 1.0 plan, and
+[`docs/tech_debt.md`](docs/tech_debt.md) for every known gap. Next priorities:
 
-- Visual regression testing with Playwright (0.2)
+- Template/example coverage in visual regression + data-table a11y fallback (0.2 → 0.4)
 - TypeScript declarations and API hardening (0.3)
-- Full ARIA accessibility and keyboard navigation (0.4)
+- Full keyboard navigation on the chart surface; print theme (0.4)
 - WebGL renderer for extreme point counts (0.5)
 - Framework wrappers: React, Vue, Svelte, Angular (0.6)
 
@@ -346,7 +387,6 @@ never required dependencies (and none of them owns LombokCharts):
 
 | Project | Description |
 |---|---|
-| [![LombokClarion](https://img.shields.io/badge/LombokClarion-PHP%20Full%20Stack-blue?style=flat-square&logo=php&logoColor=white)](https://github.com/codinglombok/LombokClarion) | PHP 8.3+ full-stack framework — 31 packages, Apache-2.0 |
 | [![LombokCSS](https://img.shields.io/badge/LombokCSS-Token--First%20CSS-blue?style=flat-square&logo=css3&logoColor=white)](https://github.com/codinglombok/LombokCSS) | Token-first CSS framework — npm + RubyGem + jsDelivr |
 | [![LombokCharts](https://img.shields.io/badge/LombokCharts-Charting%20Library-blue?style=flat-square&logo=javascript&logoColor=white)](https://github.com/codinglombok/LombokCharts) | Zero-dependency charting — Canvas/SVG, LTTB, streaming |
 | [![LombokQRCode](https://img.shields.io/badge/LombokQRCode-QR%20%2B%20Code128-blue?style=flat-square&logo=typescript&logoColor=white)](https://github.com/codinglombok/LombokQRCode) | Pure-JS QR code + Code128 barcode toolkit |

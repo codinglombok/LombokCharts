@@ -2,7 +2,7 @@
 
 LombokCharts is a thin orchestrator around three replaceable layers.
 
-```
+```text
 config ─▶ Chart ─▶ Scales ─▶ Mark.draw(ctx) ─▶ Renderer ─▶ Canvas | SVG
                     ▲                              ▲
                  data adapter                 Scene (axes, plot area)

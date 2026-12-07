@@ -1057,8 +1057,10 @@ var Tooltip = class {
       borderRadius: "6px",
       font: `${theme.typography.labelSize}px ${theme.typography.family}`,
       maxWidth: "240px",
-      transform: "translate(-50%, calc(-100% - 10px))",
-      whiteSpace: "nowrap"
+      transform: "translateX(-50%)",
+      whiteSpace: "nowrap",
+      textOverflow: "ellipsis",
+      overflow: "hidden"
     });
     this._applyTheme();
     container.appendChild(this.el);
@@ -1072,10 +1074,30 @@ var Tooltip = class {
     this.el.style.color = this.theme.colors.tooltipText;
     this.el.style.boxShadow = "0 2px 12px rgba(0,0,0,.25)";
   }
+  /**
+   * Position and show the tooltip at container-space (x, y). The box is clamped
+   * inside the container on both axes (anti-overflow): horizontally centered on
+   * the pointer but never past the edges, vertically above the pointer and
+   * flipped below it when there is no room at the top.
+   */
   show(x, y, html) {
     this.el.innerHTML = html;
-    this.el.style.left = x + "px";
-    this.el.style.top = y + "px";
+    const cw = this.container.clientWidth;
+    const ch = this.container.clientHeight;
+    const pad = 8;
+    const gap = 12;
+    this.el.style.maxWidth = Math.min(240, Math.max(120, cw - pad * 2)) + "px";
+    this.el.style.left = "0px";
+    this.el.style.top = "0px";
+    const tw = this.el.offsetWidth;
+    const th = this.el.offsetHeight;
+    let left = Math.min(Math.max(x, pad + tw / 2), cw - pad - tw / 2);
+    if (cw - pad * 2 < tw) left = cw / 2;
+    let top = y - gap - th;
+    if (top < pad) top = Math.min(y + gap, Math.max(pad, ch - pad - th));
+    else if (top + th > ch - pad) top = Math.max(pad, ch - pad - th);
+    this.el.style.left = left + "px";
+    this.el.style.top = top + "px";
     this.el.style.opacity = "1";
   }
   hide() {
@@ -1369,8 +1391,192 @@ function numberFormatter(tag) {
   }
 }
 
-// src/core/Chart.js
+// src/data/validate.js
+var COERCE_FINITE = (v) => {
+  const n = +v;
+  return Number.isFinite(n);
+};
+var MAX_ISSUES = 8;
 var ALIASES = {
+  column: "bar",
+  hbar: "bar",
+  stackedbar: "bar",
+  groupedbar: "bar",
+  waterfall: "bar",
+  line: "line",
+  spline: "line",
+  step: "line",
+  area: "area",
+  stackedarea: "area",
+  streamgraph: "area",
+  scatter: "point",
+  bubble: "point",
+  pie: "arc",
+  donut: "arc",
+  gauge: "arc",
+  radialbar: "arc"
+};
+function markType(mark) {
+  if (mark && typeof mark === "object") {
+    const key2 = String(mark.type || "line").toLowerCase().replace(/[-_\s]/g, "");
+    return ALIASES[key2] || key2;
+  }
+  const key = String(mark || "line").toLowerCase().replace(/[-_\s]/g, "");
+  return ALIASES[key] || key;
+}
+function validateData(data, mark, opts = {}) {
+  const type = markType(mark);
+  if (data == null) return [];
+  if (!Array.isArray(data)) return [`data must be an array of row objects, got ${typeof data}`];
+  if (data.length === 0 && markType(mark) !== "sankey") return [];
+  const issues = [];
+  const add = (msg) => {
+    if (issues.length < MAX_ISSUES) issues.push(msg);
+  };
+  const rows = data;
+  const valueKey = opts.value || "value";
+  const needValue = (negativeOk) => {
+    let bad = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const d = rows[i];
+      if (!d || typeof d !== "object") {
+        add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+        bad++;
+        continue;
+      }
+      if (!(valueKey in d)) {
+        add(`row ${i}: missing '${valueKey}' (the y/value field)`);
+        bad++;
+        continue;
+      }
+      if (!COERCE_FINITE(d[valueKey])) {
+        add(`row ${i}: '${valueKey}' is not a finite number (${JSON.stringify(d[valueKey])})`);
+        bad++;
+      } else if (!negativeOk && +d[valueKey] < 0) add(`row ${i}: '${valueKey}' must be >= 0 for '${type}' (got ${+d[valueKey]})`);
+    }
+    return bad;
+  };
+  switch (type) {
+    case "bar":
+    case "line":
+    case "area":
+    case "point":
+    case "radar": {
+      const yKeys = Array.isArray(opts.series) && opts.series.length ? opts.series.map((s) => s && (s.y || s.key) || "value") : [opts.y || "value"];
+      for (const yKey of yKeys) {
+        for (let i = 0; i < rows.length; i++) {
+          const d = rows[i];
+          if (!d || typeof d !== "object") {
+            add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+            continue;
+          }
+          if (!(yKey in d)) {
+            add(`row ${i}: missing '${yKey}' (the y field \u2014 set config.y or series[].key to override)`);
+            continue;
+          }
+          if (!COERCE_FINITE(d[yKey])) add(`row ${i}: '${yKey}' is not a finite number (${JSON.stringify(d[yKey])})`);
+        }
+      }
+      break;
+    }
+    case "arc":
+      needValue(true);
+      break;
+    case "funnel":
+    case "treemap":
+      needValue(false);
+      break;
+    case "histogram": {
+      const k = valueKey;
+      for (let i = 0; i < rows.length; i++) {
+        const d = rows[i];
+        if (!d || typeof d !== "object") {
+          add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+          continue;
+        }
+        if (!COERCE_FINITE(d[k])) add(`row ${i}: '${k}' must be a finite number to bin (${JSON.stringify(d[k])})`);
+      }
+      break;
+    }
+    case "candlestick": {
+      const o = { x: opts.x || "x", open: opts.open || "open", high: opts.high || "high", low: opts.low || "low", close: opts.close || "close" };
+      for (let i = 0; i < rows.length; i++) {
+        const d = rows[i];
+        if (!d || typeof d !== "object") {
+          add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+          continue;
+        }
+        for (const k of ["open", "high", "low", "close"]) {
+          if (!(o[k] in d)) add(`row ${i}: missing '${o[k]}' (OHLC field '${k}' \u2014 set mark.${k} to override)`);
+          else if (!COERCE_FINITE(d[o[k]])) add(`row ${i}: '${o[k]}' is not a finite number (${JSON.stringify(d[o[k]])})`);
+        }
+        if (o.high in d && o.low in d && COERCE_FINITE(d[o.high]) && COERCE_FINITE(d[o.low]) && +d[o.high] < +d[o.low]) add(`row ${i}: 'high' < 'low'`);
+      }
+      break;
+    }
+    case "heatmap": {
+      const xk = opts.x || "x", yk = opts.y || "y", vk = opts.value || "value";
+      for (let i = 0; i < rows.length; i++) {
+        const d = rows[i];
+        if (!d || typeof d !== "object") {
+          add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+          continue;
+        }
+        for (const k of [xk, yk]) if (!(k in d)) add(`row ${i}: missing '${k}'`);
+        if (!(vk in d)) add(`row ${i}: missing '${vk}'`);
+        else if (!COERCE_FINITE(d[vk])) add(`row ${i}: '${vk}' is not a finite number (${JSON.stringify(d[vk])})`);
+      }
+      break;
+    }
+    case "boxplot": {
+      if (opts.groups && Array.isArray(opts.groups)) {
+        opts.groups.forEach((g, i) => {
+          if (!g || !Array.isArray(g.values) || g.values.length === 0) add(`groups[${i}]: needs a non-empty values[] array`);
+          else if (!g.values.every(COERCE_FINITE)) add(`groups[${i}].values: all entries must be finite numbers`);
+        });
+        break;
+      }
+      const gk = opts.group || "group", vk = valueKey;
+      for (let i = 0; i < rows.length; i++) {
+        const d = rows[i];
+        if (!d || typeof d !== "object") {
+          add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+          continue;
+        }
+        if (!(gk in d)) add(`row ${i}: missing '${gk}' (group field \u2014 set mark.groups or mark.group to override)`);
+        if (!COERCE_FINITE(d[vk])) add(`row ${i}: '${vk}' must be a finite number`);
+      }
+      break;
+    }
+    case "sankey": {
+      const nodes = opts.nodes || [], links = opts.links || [];
+      if (!Array.isArray(nodes) || nodes.length === 0) add(`mark.nodes: sankey needs a non-empty nodes[] array ({ id, name })`);
+      if (!Array.isArray(links) || links.length === 0) add(`mark.links: sankey needs a non-empty links[] array ({ source, target, value })`);
+      const ids = new Set(nodes.map((n) => n && n.id != null ? n.id : n && n.name));
+      for (let i = 0; i < links.length; i++) {
+        const l = links[i];
+        if (!l || typeof l !== "object") {
+          add(`links[${i}]: expected an object`);
+          continue;
+        }
+        if (!ids.has(l.source)) add(`links[${i}].source: '${l.source}' is not a known node id`);
+        if (!ids.has(l.target)) add(`links[${i}].target: '${l.target}' is not a known node id`);
+        if (!COERCE_FINITE(l.value) || +l.value < 0) add(`links[${i}].value: must be a finite number >= 0 (got ${JSON.stringify(l.value)})`);
+      }
+      break;
+    }
+    default:
+      for (let i = 0; i < rows.length; i++) {
+        const d = rows[i];
+        if (!d || typeof d !== "object") add(`row ${i}: expected an object, got ${d === null ? "null" : typeof d}`);
+      }
+  }
+  if (issues.length >= MAX_ISSUES) issues.push(`\u2026 and more (showing first ${MAX_ISSUES} issues)`);
+  return issues;
+}
+
+// src/core/Chart.js
+var ALIASES2 = {
   column: { type: "bar", mode: "vertical" },
   bar: { type: "bar", mode: "vertical" },
   hbar: { type: "bar", mode: "horizontal" },
@@ -1469,10 +1675,10 @@ var Chart = class {
     let m = this.config.mark || "line";
     if (typeof m === "string") {
       const key2 = m.toLowerCase().replace(/[-_\s]/g, "");
-      return { ...ALIASES[key2] || { type: key2, mode: void 0 } };
+      return { ...ALIASES2[key2] || { type: key2, mode: void 0 } };
     }
     const key = String(m.type).toLowerCase().replace(/[-_\s]/g, "");
-    const base = ALIASES[key] || { type: m.type };
+    const base = ALIASES2[key] || { type: m.type };
     return { ...base, ...m, type: base.type };
   }
   _resolveSeries() {
@@ -1508,7 +1714,42 @@ var Chart = class {
     const horizontal = markDef.type === "bar" && markDef.mode === "horizontal";
     const def = { top: hasTitle ? 34 : 14, right: 16, bottom: 38, left: horizontal ? 90 : 56 };
     const m = { ...def, ...this.config.margins || {} };
+    this._marginsDefault = !this.config.margins;
     return this.scene.computePlotArea(this.renderer.width, this.renderer.height, m);
+  }
+  /**
+   * Grow the left margin to the widest y-axis tick label so numbers such as
+   * "Rp1.234.567" never clip. Only applies when the user did not pass explicit
+   * `margins`; never takes more than 45% of the width.
+   * @param {import('./Renderer.js').Renderer} renderer
+   * @param {{x:Object, y:Object}} domains mark domain hints
+   * @param {boolean} horizontal horizontal bar mode (categories live on y)
+   * @param {{x:number,y:number,width:number,height:number}} area provisional area
+   */
+  _fitLeftMargin(renderer, domains, horizontal, area) {
+    if (!this._marginsDefault || typeof renderer.measureText !== "function" || this.renderer.width < 220) return area;
+    try {
+      const axisSize = this.theme.typography.axisSize;
+      const family = this.theme.typography.family;
+      const fmtY = this.config.format && this.config.format.axisY || this.config.yTickFormat || this._localeFormat();
+      let labels = null;
+      if (horizontal) labels = domains.x && domains.x.values || [];
+      else if (domains.y && domains.y.domain) {
+        const probe = domains.y.type === "band" ? bandScale(domains.y.values || [], [0, 1]) : linearScale(domains.y.domain, [0, 1]);
+        if (probe && probe.ticks) labels = probe.ticks(6).map((v) => fmtY ? fmtY(v) : formatNumber(v));
+      }
+      if (!labels || !labels.length) return area;
+      let widest = 0;
+      for (const l of labels) widest = Math.max(widest, renderer.measureText(String(l), { size: axisSize, family }) || 0);
+      const needed = Math.ceil(widest) + 14;
+      const defLeft = this._resolveMark().type === "bar" && this._resolveMark().mode === "horizontal" ? 90 : 56;
+      if (needed <= defLeft + 2) return area;
+      const left = Math.min(needed, Math.floor(this.renderer.width * 0.45));
+      const m = { top: area.y, right: this.renderer.width - (area.x + area.width), bottom: this.renderer.height - (area.y + area.height), left };
+      return this.scene.computePlotArea(this.renderer.width, this.renderer.height, m);
+    } catch {
+      return area;
+    }
   }
   _draw(renderer) {
     const t = this.theme;
@@ -1525,32 +1766,38 @@ var Chart = class {
     const mark = new MarkCls(markDef);
     const series = this._resolveSeries();
     const rawData = this.config.data || [];
+    if (renderer === this.renderer) this._validateData(rawData, markDef);
     if (!series.length || series[0].count === 0 && rawData.length === 0) {
       this._empty(renderer);
       renderer.endFrame();
       return;
     }
+    this._autoLeft = 0;
     const area = this._layout();
     const coord = mark.coordinate();
     const hits = [];
     const ctx = { r: renderer, series, opts: markDef, color: this.color, theme: t, area, hits, t: this._animT, rawData, width: renderer.width, height: renderer.height };
     if (this.config.title) renderer.text(area.x, 20, this.config.title, { fill: t.colors.text, size: 15, weight: "bold", family: t.typography.family, baseline: "middle" });
     let mainSx = null;
+    let area2 = area;
     if (coord === "cartesian") {
       const horizontal = markDef.type === "bar" && markDef.mode === "horizontal";
       const domains = mark.domains(series, markDef, rawData);
+      area2 = this._fitLeftMargin(renderer, domains, horizontal, area);
+      if (area2 !== area) this._autoLeft = area2.x;
+      ctx.area = area2;
       let sx, sy;
       if (horizontal) {
-        sx = linearScale(domains.y.domain, [area.x, area.x + area.width]);
-        sy = bandScale(domains.x.values, [area.y, area.y + area.height], { padding: 0.18 });
+        sx = linearScale(domains.y.domain, [area2.x, area2.x + area2.width]);
+        sy = bandScale(domains.x.values, [area2.y, area2.y + area2.height], { padding: 0.18 });
       } else {
         let xdom = domains.x;
         if (this.config.xPad && xdom && xdom.type !== "band" && xdom.domain) {
           const p = this.config.xPad;
           xdom = Object.assign({}, xdom, { domain: [xdom.domain[0] - p, xdom.domain[1] + p] });
         }
-        sx = this._buildScale(xdom, [area.x, area.x + area.width]);
-        sy = linearScale(domains.y.domain, [area.y + area.height, area.y]);
+        sx = this._buildScale(xdom, [area2.x, area2.x + area2.width]);
+        sy = linearScale(domains.y.domain, [area2.y + area2.height, area2.y]);
       }
       if (sx.kind !== "band") {
         this._fullX = sx.domain.slice();
@@ -1559,12 +1806,12 @@ var Chart = class {
       ctx.sx = sx;
       ctx.sy = sy;
       mainSx = sx;
-      if (this.config.axes !== false) this.scene.drawAxes(renderer, area, { x: sx, y: sy }, {
+      if (this.config.axes !== false) this.scene.drawAxes(renderer, area2, { x: sx, y: sy }, {
         xLabel: this.config.xLabel,
         yLabel: this.config.yLabel,
         showGrid: this.config.grid !== false,
-        xTickFormat: this.config.xTickFormat,
-        yTickFormat: this.config.yTickFormat || this._localeFormat()
+        xTickFormat: this.config.format && this.config.format.axisX || this.config.xTickFormat,
+        yTickFormat: this.config.format && this.config.format.axisY || this.config.yTickFormat || this._localeFormat()
       });
       mark.draw(ctx);
       if (this._crosshairX != null) {
@@ -1580,7 +1827,7 @@ var Chart = class {
       this._lastMark = mark;
       this.lastStats = ctx.stats || { drawn: 0 };
       this._sxMain = mainSx;
-      this._plotArea = area;
+      this._plotArea = coord === "cartesian" ? area2 : area;
       this._coordMain = coord;
       this._updateA11y(series, mark);
       if (this.config.legend !== false && this._needsLegend()) this._renderLegend(mark, series, ctx);
@@ -1589,6 +1836,24 @@ var Chart = class {
   _error(renderer, msg) {
     renderer.text(renderer.width / 2, renderer.height / 2, msg, { fill: this.theme.semantic.negative, size: 14, align: "center", baseline: "middle", family: this.theme.typography.family });
     renderer.endFrame();
+  }
+  /**
+   * Fail-loud data validation (LC-D02): report the first bad rows/mark fields via
+   * console instead of rendering a blank container. Runs once per dataset (the
+   * guard compares data identity); `config.quiet` silences it entirely.
+   * @param {Array<any>} rawData @param {Object} markDef
+   */
+  _validateData(rawData, markDef) {
+    if (this.config.quiet || typeof console === "undefined") return;
+    if (this._validatedFor === rawData) return;
+    this._validatedFor = rawData;
+    const issues = validateData(rawData, markDef, { ...markDef, series: this.config.series, y: this.config.y });
+    if (!issues.length) return;
+    const fatal = issues.length >= Math.min(rawData.length, 8);
+    const head = issues.slice(0, 3).join("; ");
+    const msg = `LombokCharts [mark="${markDef.type}"] ${head}`;
+    if (fatal) console.error(msg);
+    else console.warn(msg);
   }
   /** Locale-aware y tick labels when `config.locale` is set (cached per locale). */
   _localeFormat() {
@@ -1644,7 +1909,10 @@ var Chart = class {
         const hit = this._qt.nearest(px, py, 40);
         if (hit) {
           const h = this._qtHits[hit.index];
-          const valTxt = typeof h.value === "number" ? formatNumber(h.value) : escapeHtml(h.value);
+          const fmtTip = this.config.format && this.config.format.tooltip;
+          let valTxt;
+          if (fmtTip) valTxt = escapeHtml(String(fmtTip(h.value, h)));
+          else valTxt = typeof h.value === "number" ? formatNumber(h.value) : escapeHtml(h.value);
           this.tooltip.show(h.x, h.y, `<strong>${escapeHtml(h.label != null ? h.label : "")}</strong><br>${valTxt}${h.extra ? "<br>" + escapeHtml(h.extra) : ""}`);
           this.emitter.emit("hover", h);
         } else this.tooltip.hide();
@@ -1710,7 +1978,8 @@ var Chart = class {
   render(animate) {
     if (this._destroyed) return this;
     const total = this._resolveSeries().reduce((s, x) => s + x.count, 0);
-    const doAnim = animate !== false && this.config.animate !== false && total <= 5e4 && this._lastMark === void 0;
+    const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const doAnim = animate !== false && this.config.animate !== false && !reducedMotion && total <= 5e4 && this._lastMark === void 0;
     if (doAnim) {
       const start = performance.now();
       const dur = this.theme.motion.duration;
@@ -1844,14 +2113,21 @@ var Chart = class {
       this._buildQuadtree();
     }
   }
-  /** @returns {string} PNG data URL. */
-  toPNG() {
-    if (this.renderer.type === "canvas") {
+  /**
+   * @param {number} [scale] integer ≥1 (capped at 8) — renders into a bigger backing
+   * store for crisp, print-ready PNGs (e.g. `toPNG(3)` for 300%-size images).
+   * @returns {string} PNG data URL.
+   */
+  toPNG(scale) {
+    const s = Math.max(1, Math.min(8, Math.round(Number(scale) || 1)));
+    if (this.renderer.type === "canvas" && s === 1) {
       this._draw(this.renderer);
       return this.renderer.toDataURL();
     }
     const tmp = new CanvasRenderer(document.createElement("div"), { width: this.renderer.width, height: this.renderer.height });
     tmp.mount();
+    tmp.resize(this.renderer.width, this.renderer.height);
+    if (s > 1) tmp.dpr = tmp.dpr * s;
     const saveHits = this._hits;
     this._draw(tmp);
     this._hits = saveHits;
@@ -1896,6 +2172,38 @@ function growFrom(series, key, cap) {
   const n = new Float64Array(cap);
   if (series && series[key]) n.set(series[key].subarray(0, series.count));
   return n;
+}
+
+// src/i18n/format.js
+function safe(tag, build) {
+  if (typeof Intl === "undefined" || !Intl || !Intl.NumberFormat) return null;
+  try {
+    const fmt = build();
+    if (!fmt) return null;
+    return (v) => fmt.format(v);
+  } catch {
+    return null;
+  }
+}
+function intlNumber(tag, opts) {
+  return safe(tag, () => new Intl.NumberFormat(tag, { maximumFractionDigits: 2, ...opts }));
+}
+function intlCurrency(tag, currency, opts) {
+  return safe(tag, () => new Intl.NumberFormat(tag, {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+    ...opts
+  }));
+}
+function intlDate(tag, opts) {
+  if (typeof Intl === "undefined" || !Intl || !Intl.DateTimeFormat) return null;
+  try {
+    const fmt = new Intl.DateTimeFormat(tag, { dateStyle: "medium", ...opts });
+    return (v) => fmt.format(v instanceof Date ? v : new Date(v));
+  } catch {
+    return null;
+  }
 }
 
 // src/marks/Mark.js
@@ -2924,7 +3232,7 @@ function chart(el, config) {
   return new Chart(el, config);
 }
 var version = "0.1.10";
-var lombok_charts_default = { Chart, chart, registerMark, registerLocales, version };
+var lombok_charts_default = { Chart, chart, registerMark, registerLocales, validate: (d, m, o) => validateData(d, m, o), intlNumber, intlCurrency, intlDate, version };
 export {
   ArcMark,
   AreaMark,
@@ -2953,6 +3261,9 @@ export {
   lombok_charts_default as default,
   getMark,
   hasMark,
+  intlCurrency,
+  intlDate,
+  intlNumber,
   isRTL,
   lightTheme,
   linearScale,
@@ -2972,5 +3283,6 @@ export {
   sqrtScale,
   summarize,
   timeScale,
+  validateData as validate,
   version
 };

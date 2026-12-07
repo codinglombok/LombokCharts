@@ -25,19 +25,22 @@ src/
   core/       Renderer (Canvas/SVG), Scene, Chart orchestrator, events
   scales/     pure value->pixel functions (linear, log, time, band, sqrt, radial, color)
   marks/      core/ and extended/ chart types (extend Mark, register in index.js)
-  data/       adapter, LTTB decimation, ring buffer
+  data/       adapter, LTTB decimation, ring buffer, per-mark validation
   stream/     live scheduler + source connectors
   interaction/tooltip, legend, zoom/pan, quadtree
   theme/      design tokens (light/dark)
-  i18n/       UI strings (en built in; Core-20 + Nusantara opt-in via locales.js), RTL, Intl labels
-tests/        zero-dependency test harness
+  i18n/       UI strings (en built in; Core-20 + Nusantara opt-in via locales.js), RTL, Intl formatters
+tests/        zero-dependency test harness (unit + smoke; visual baselines under tests/visual/)
 vectors/      normative cross-language test vectors for the pure core
 examples/     HTML demos (styled with LombokCSS)
-docs/         api, theming, architecture, porting
+docs/         masterplan, architecture, design, api, data, theming, i18n, roadmap,
+              testing, build-and-distribution, decision + adr/, tech_debt, changelog, feedback/
 ```
 
 Read [`docs/architecture.md`](docs/architecture.md) before adding features — it
-explains the Data → Scale → Mark pipeline and the draw-context contract.
+explains the Data → Scale → Mark pipeline and the draw-context contract. The UI/UX
+contract lives in [`docs/design.md`](docs/design.md); data shapes per mark in
+[`docs/data.md`](docs/data.md).
 
 ## Guidelines
 
@@ -47,7 +50,9 @@ explains the Data → Scale → Mark pipeline and the draw-context contract.
 - **Spec changes are explicit.** If a pure-logic change alters `vectors/lombokcharts-vectors-v1.json`,
   regenerate it (`node scripts/gen-vectors.mjs`) and call the change out in the PR description.
 - **Documents are private by default.** `.gitignore` ignores every `*.md` except an owner-approved
-  allowlist. Do not add or publish new documents without the owner's explicit approval.
+  allowlist (the full `docs/` set listed above). Do not add or publish new documents without the
+  owner's explicit approval; approved new docs must add a `!path` line to `.gitignore` in the
+  same PR.
 
 - **Zero runtime dependencies.** PRs adding a runtime dependency will not be merged.
 - **Keep pure logic pure.** Scales, decimation, layout math, and the ring buffer

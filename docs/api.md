@@ -23,16 +23,21 @@ Returns a `Chart` instance.
 | `xLabel`, `yLabel` | `string`                        | —                 | Axis titles.                                                                                                |
 | `width`, `height`  | `number`                        | container size    | Pixel size override.                                                                                        |
 | `margins`          | `{top,right,bottom,left}`       | auto              | Plot insets.                                                                                                |
-| `animate`          | `boolean`                       | `true`            | Auto-disabled above 50k points.                                                                             |
+| `animate`          | `boolean`                       | `true`            | Auto-disabled above 50k points and under `prefers-reduced-motion: reduce`.                                  |
 | `grid`             | `boolean`                       | `true`            | Background gridlines.                                                                                       |
 | `legend`           | `boolean`                       | auto              | Forced on/off; auto for multi-series, arc, radar.                                                           |
-| `tooltip`          | `boolean`                       | `true`            | Hover tooltip + quadtree hit-testing.                                                                       |
+| `tooltip`          | `boolean`                       | `true`            | Hover tooltip + quadtree hit-testing. Clamped inside the plot on both axes; flips below at the top edge.    |
 | `zoom`             | `boolean`                       | `false`           | Drag to pan, wheel to zoom (x-domain).                                                                      |
 | `crosshair`        | `boolean`                       | `false`           | Vertical guide line following the pointer; emits `crosshair` events for multi-panel sync.                   |
 | `xPad`             | `number`                        | —                 | Expand the numeric x-domain by this many x-units per side (e.g. `0.5` so edge bars/candles aren't clipped). |
 | `axes`             | `boolean`                       | `true`            | Set `false` to hide axes entirely (e.g. for sparklines).                                                    |
+| `xTickFormat`      | `(v)=>string`                   | —                 | X-axis tick formatter (still supported; `format.axisX` takes precedence).                                   |
+| `yTickFormat`      | `(v)=>string`                   | —                 | Y-axis tick formatter (still supported; `format.axisY` takes precedence).                                   |
+| `format`           | `{axisX?,axisY?,tooltip?}`      | —                 | Formatter hooks: per-axis tick functions and a tooltip value function `(value, hit)=>string` (escaped as plain text). |
+| `locale`           | `string`                        | —                 | BCP-47 tag; enables `Intl` compact y-ticks + localized a11y summary; sets `dir="rtl"` for ar/ur.            |
 | `maxPoints`        | `number`                        | —                 | Enables ring-buffer sliding window for live data.                                                           |
 | `a11y`             | `{label,description}`           | —                 | Overrides the generated ARIA text.                                                                          |
+| `quiet`            | `boolean`                       | `false`           | Silences the data-validation console report (see `validate`).                                               |
 
 ### Mark options (object form)
 
@@ -48,6 +53,21 @@ mark: { type: 'sankey', nodes: [{ id, name }], links: [{ source, target, value }
 String shorthands map to `{type, mode}`: `column`/`bar`, `hbar`, `stacked-bar`, `grouped-bar`,
 `waterfall`, `line`, `spline`, `step`, `area`, `stacked-area`, `streamgraph`, `scatter`,
 `bubble`, `pie`, `donut`, `gauge`, `radial-bar`.
+
+The expected `data` shape per mark is documented in [`data.md`](data.md).
+
+## Data validation
+
+```js
+import { validate } from 'lombok-charts';
+validate(data, 'bar');                    // -> [] when usable, else issue strings
+validate(links, 'sankey', markOptions);   // node/link wiring checked too
+```
+
+`validate(data, mark, opts?)` is pure (no console, no DOM) — run it server-side or in forms
+before embedding data. The chart runs the same check once per dataset and reports the first
+issues via `console.error` (all rows broken) or `console.warn` (some broken), always naming the
+mark and the first offending field; `config.quiet: true` silences it.
 
 ## Instance methods
 
@@ -90,13 +110,17 @@ Draws (or clears, with `null`) a vertical crosshair at a domain-x value **withou
 event — use it to mirror one chart's crosshair onto others for synchronized multi-panel views
 (see the trading-terminal template).
 
-### `toPNG()` → `string`
+### `toPNG(scale?)` → `string`
 
-Returns a PNG data URL. SVG-rendered charts are rasterized through a temporary canvas.
+Returns a PNG data URL. SVG-rendered charts are rasterized through a temporary canvas. Pass an
+integer `scale` (1–8) to render into a proportionally larger backing store — `toPNG(3)` produces
+a crisp 300% image for print/PDF attachments.
 
 ### `toSVG()` → `string`
 
-Returns serialized `<svg>` markup, regardless of the active renderer.
+Returns serialized `<svg>` markup, regardless of the active renderer. The output contains no
+`id` attributes and no clip-paths, so any number of exported charts can coexist on one page.
+The surface is transparent — place it on your own card/paper background.
 
 ### `on(type, fn)` → `off`
 

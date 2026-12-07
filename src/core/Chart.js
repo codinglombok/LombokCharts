@@ -27,6 +27,7 @@ import { ZoomPan } from '../interaction/zoom.js';
 import { StreamScheduler } from '../stream/scheduler.js';
 import { connectStream } from '../stream/stream.js';
 import { messages, summarize, numberFormatter, isRTL } from '../i18n/messages.js';
+import { validateData } from '../data/validate.js';
 
 /**
  * @typedef {Object} DrawContext
@@ -193,7 +194,43 @@ export class Chart {
     const horizontal = markDef.type === 'bar' && markDef.mode === 'horizontal';
     const def = { top: hasTitle ? 34 : 14, right: 16, bottom: 38, left: horizontal ? 90 : 56 };
     const m = { ...def, ...(this.config.margins || {}) };
+    this._marginsDefault = !this.config.margins; // remember whether the user owns margins
     return this.scene.computePlotArea(this.renderer.width, this.renderer.height, m);
+  }
+
+  /**
+   * Grow the left margin to the widest y-axis tick label so numbers such as
+   * "Rp1.234.567" never clip. Only applies when the user did not pass explicit
+   * `margins`; never takes more than 45% of the width.
+   * @param {import('./Renderer.js').Renderer} renderer
+   * @param {{x:Object, y:Object}} domains mark domain hints
+   * @param {boolean} horizontal horizontal bar mode (categories live on y)
+   * @param {{x:number,y:number,width:number,height:number}} area provisional area
+   */
+  _fitLeftMargin(renderer, domains, horizontal, area) {
+    if (!this._marginsDefault || typeof renderer.measureText !== 'function' || this.renderer.width < 220) return area;
+    try {
+      const axisSize = this.theme.typography.axisSize;
+      const family = this.theme.typography.family;
+      const fmtY = (this.config.format && this.config.format.axisY) || this.config.yTickFormat || this._localeFormat();
+      let labels = null;
+      if (horizontal) labels = (domains.x && domains.x.values) || [];
+      else if (domains.y && domains.y.domain) {
+        const probe = (domains.y.type === 'band')
+          ? bandScale(domains.y.values || [], [0, 1])
+          : linearScale(domains.y.domain, [0, 1]);
+        if (probe && probe.ticks) labels = probe.ticks(6).map((v) => (fmtY ? fmtY(v) : formatNumber(v)));
+      }
+      if (!labels || !labels.length) return area;
+      let widest = 0;
+      for (const l of labels) widest = Math.max(widest, renderer.measureText(String(l), { size: axisSize, family }) || 0);
+      const needed = Math.ceil(widest) + 14; // 6px gap + 8px breathing room
+      const defLeft = this._resolveMark().type === 'bar' && this._resolveMark().mode === 'horizontal' ? 90 : 56;
+      if (needed <= defLeft + 2) return area;
+      const left = Math.min(needed, Math.floor(this.renderer.width * 0.45));
+      const m = { top: area.y, right: this.renderer.width - (area.x + area.width), bottom: this.renderer.height - (area.y + area.height), left };
+      return this.scene.computePlotArea(this.renderer.width, this.renderer.height, m);
+    } catch { return area; }
   }
 
   _draw(renderer) {
@@ -208,9 +245,11 @@ export class Chart {
     const mark = new MarkCls(markDef);
     const series = this._resolveSeries();
     const rawData = this.config.data || [];
+    if (renderer === this.renderer) this._validateData(rawData, markDef);
 
     if (!series.length || (series[0].count === 0 && rawData.length === 0)) { this._empty(renderer); renderer.endFrame(); return; }
 
+    this._autoLeft = 0;
     const area = this._layout();
     const coord = mark.coordinate();
     const hits = [];
@@ -220,21 +259,26 @@ export class Chart {
     if (this.config.title) renderer.text(area.x, 20, this.config.title, { fill: t.colors.text, size: 15, weight: 'bold', family: t.typography.family, baseline: 'middle' });
 
     let mainSx = null;
+    let area2 = area; // may be widened by the left-margin fit below
     if (coord === 'cartesian') {
       const horizontal = markDef.type === 'bar' && markDef.mode === 'horizontal';
       const domains = mark.domains(series, markDef, rawData);
+      // second layout pass: widen the left margin if y-tick labels would clip
+      area2 = this._fitLeftMargin(renderer, domains, horizontal, area);
+      if (area2 !== area) this._autoLeft = area2.x; // keep _buildQuadtree/_fitLegend consistent
+      ctx.area = area2;
       let sx, sy;
       if (horizontal) {
-        sx = linearScale(domains.y.domain, [area.x, area.x + area.width]);
-        sy = bandScale(domains.x.values, [area.y, area.y + area.height], { padding: 0.18 });
+        sx = linearScale(domains.y.domain, [area2.x, area2.x + area2.width]);
+        sy = bandScale(domains.x.values, [area2.y, area2.y + area2.height], { padding: 0.18 });
       } else {
         let xdom = domains.x;
         if (this.config.xPad && xdom && xdom.type !== 'band' && xdom.domain) {
           const p = this.config.xPad;
           xdom = Object.assign({}, xdom, { domain: [xdom.domain[0] - p, xdom.domain[1] + p] });
         }
-        sx = this._buildScale(xdom, [area.x, area.x + area.width]);
-        sy = linearScale(domains.y.domain, [area.y + area.height, area.y]);
+        sx = this._buildScale(xdom, [area2.x, area2.x + area2.width]);
+        sy = linearScale(domains.y.domain, [area2.y + area2.height, area2.y]);
       }
       // apply zoom window over numeric x
       if (sx.kind !== 'band') {
@@ -242,10 +286,11 @@ export class Chart {
         if (this._xWindow) sx = (domains.x.type === 'time' ? timeScale : domains.x.type === 'log' ? logScale : linearScale)(this._xWindow, [area.x, area.x + area.width]);
       }
       ctx.sx = sx; ctx.sy = sy; mainSx = sx;
-      if (this.config.axes !== false) this.scene.drawAxes(renderer, area, { x: sx, y: sy }, {
+      if (this.config.axes !== false) this.scene.drawAxes(renderer, area2, { x: sx, y: sy }, {
         xLabel: this.config.xLabel, yLabel: this.config.yLabel,
         showGrid: this.config.grid !== false,
-        xTickFormat: this.config.xTickFormat, yTickFormat: this.config.yTickFormat || this._localeFormat(),
+        xTickFormat: (this.config.format && this.config.format.axisX) || this.config.xTickFormat,
+        yTickFormat: (this.config.format && this.config.format.axisY) || this.config.yTickFormat || this._localeFormat(),
       });
       mark.draw(ctx);
       // synchronized crosshair overlay (drawn on top of the mark)
@@ -262,7 +307,7 @@ export class Chart {
       this._hits = hits;
       this._lastMark = mark;
       this.lastStats = ctx.stats || { drawn: 0 };
-      this._sxMain = mainSx; this._plotArea = area; this._coordMain = coord;
+      this._sxMain = mainSx; this._plotArea = coord === 'cartesian' ? area2 : area; this._coordMain = coord;
       this._updateA11y(series, mark);
       if (this.config.legend !== false && this._needsLegend()) this._renderLegend(mark, series, ctx);
     }
@@ -272,6 +317,26 @@ export class Chart {
     renderer.text(renderer.width / 2, renderer.height / 2, msg, { fill: this.theme.semantic.negative, size: 14, align: 'center', baseline: 'middle', family: this.theme.typography.family });
     renderer.endFrame();
   }
+
+  /**
+   * Fail-loud data validation (LC-D02): report the first bad rows/mark fields via
+   * console instead of rendering a blank container. Runs once per dataset (the
+   * guard compares data identity); `config.quiet` silences it entirely.
+   * @param {Array<any>} rawData @param {Object} markDef
+   */
+  _validateData(rawData, markDef) {
+    if (this.config.quiet || typeof console === 'undefined') return;
+    if (this._validatedFor === rawData) return;
+    this._validatedFor = rawData;
+    const issues = validateData(rawData, markDef, { ...markDef, series: this.config.series, y: this.config.y });
+    if (!issues.length) return;
+    const fatal = issues.length >= Math.min(rawData.length, 8);
+    const head = issues.slice(0, 3).join('; ');
+    const msg = `LombokCharts [mark="${markDef.type}"] ${head}`;
+    if (fatal) console.error(msg);
+    else console.warn(msg);
+  }
+
   /** Locale-aware y tick labels when `config.locale` is set (cached per locale). */
   _localeFormat() {
     const loc = this.config.locale;
@@ -320,7 +385,10 @@ export class Chart {
         const hit = this._qt.nearest(px, py, 40);
         if (hit) {
           const h = this._qtHits[hit.index];
-          const valTxt = typeof h.value === 'number' ? formatNumber(h.value) : escapeHtml(h.value);
+          const fmtTip = this.config.format && this.config.format.tooltip;
+          let valTxt;
+          if (fmtTip) valTxt = escapeHtml(String(fmtTip(h.value, h)));
+          else valTxt = typeof h.value === 'number' ? formatNumber(h.value) : escapeHtml(h.value);
           this.tooltip.show(h.x, h.y, `<strong>${escapeHtml(h.label != null ? h.label : '')}</strong><br>${valTxt}${h.extra ? '<br>' + escapeHtml(h.extra) : ''}`);
           this.emitter.emit('hover', h);
         } else this.tooltip.hide();
@@ -376,7 +444,8 @@ export class Chart {
   render(animate) {
     if (this._destroyed) return this;
     const total = this._resolveSeries().reduce((s, x) => s + x.count, 0);
-    const doAnim = (animate !== false) && this.config.animate !== false && total <= 50000 && this._lastMark === undefined;
+    const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const doAnim = (animate !== false) && this.config.animate !== false && !reducedMotion && total <= 50000 && this._lastMark === undefined;
     if (doAnim) {
       const start = performance.now();
       const dur = this.theme.motion.duration;
@@ -496,12 +565,19 @@ export class Chart {
     }
   }
 
-  /** @returns {string} PNG data URL. */
-  toPNG() {
-    if (this.renderer.type === 'canvas') { this._draw(this.renderer); return this.renderer.toDataURL(); }
-    // SVG renderer: rasterize via a temporary canvas renderer.
+  /**
+   * @param {number} [scale] integer ≥1 (capped at 8) — renders into a bigger backing
+   * store for crisp, print-ready PNGs (e.g. `toPNG(3)` for 300%-size images).
+   * @returns {string} PNG data URL.
+   */
+  toPNG(scale) {
+    const s = Math.max(1, Math.min(8, Math.round(Number(scale) || 1)));
+    if (this.renderer.type === 'canvas' && s === 1) { this._draw(this.renderer); return this.renderer.toDataURL(); }
+    // SVG renderer (or scaled export): rasterize through a temporary canvas renderer.
     const tmp = new CanvasRenderer(document.createElement('div'), { width: this.renderer.width, height: this.renderer.height });
     tmp.mount();
+    tmp.resize(this.renderer.width, this.renderer.height);
+    if (s > 1) tmp.dpr = tmp.dpr * s; // beginFrame scales the transform -> crisp output
     const saveHits = this._hits;
     this._draw(tmp);
     this._hits = saveHits;
